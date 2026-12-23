@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/theme_provider.dart';
+import '../data/ops_history_detail.dart';
+import '../data/ops_history_sync.dart';
 
 /// 阶段 2：网络诊断汇总（本机网卡 + DNS + 关键端口探测）
 class NetworkDiagPage extends ConsumerStatefulWidget {
@@ -102,13 +104,40 @@ class _NetworkDiagPageState extends ConsumerState<NetworkDiagPage> {
     if (mounted) setState(() => _running = false);
   }
 
+  Future<void> _syncHistory() async {
+    if (_logs.isEmpty) return;
+    final host = _hostCtrl.text.trim();
+    final detail = OpsHistoryDetail.networkDiag(
+      host: host,
+      logs: List<String>.from(_logs),
+    );
+    await syncOpsHistory(
+      context,
+      ref,
+      tool: 'network_diag',
+      target: host,
+      summary: '网络诊断（${_logs.length} 行日志）',
+      detail: detail,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(appColorsProvider);
 
     return Scaffold(
       backgroundColor: colors.background,
-      appBar: AppBar(title: const Text('网络诊断')),
+      appBar: AppBar(
+        title: const Text('网络诊断'),
+        actions: [
+          if (!_running && _logs.isNotEmpty)
+            IconButton(
+              tooltip: '同步到运维历史',
+              icon: const Icon(Icons.cloud_upload_outlined),
+              onPressed: _syncHistory,
+            ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(

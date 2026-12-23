@@ -126,19 +126,19 @@ class OpsInspectTemplateStore {
   }
 
   Future<void> upsert(OpsInspectTemplate t) async {
-    final list = await list();
-    final i = list.indexWhere((e) => e.id == t.id);
+    final items = await list();
+    final i = items.indexWhere((e) => e.id == t.id);
     if (i >= 0) {
-      list[i] = t;
+      items[i] = t;
     } else {
-      list.insert(0, t);
+      items.insert(0, t);
     }
-    await saveAll(list);
+    await saveAll(items);
   }
 
   Future<void> delete(String id) async {
-    final list = await list();
-    list.removeWhere((e) => e.id == id);
-    await saveAll(list);
+    final items = await list();
+    items.removeWhere((e) => e.id == id);
+    await saveAll(items);
   }
 }

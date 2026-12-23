@@ -32,6 +32,19 @@ extension MemoFilterX on MemoFilter {
         return '收藏';
     }
   }
+
+  bool matches(Memo m) {
+    switch (this) {
+      case MemoFilter.all:
+        return true;
+      case MemoFilter.uncompleted:
+        return !m.completed;
+      case MemoFilter.completed:
+        return m.completed;
+      case MemoFilter.starred:
+        return m.starred;
+    }
+  }
 }
 
 final memoFilterProvider = StateProvider<MemoFilter>((ref) => MemoFilter.all);
@@ -80,18 +93,15 @@ class MemoListNotifier extends StateNotifier<AsyncValue<List<Memo>>> {
     if (_repo == null) {
       throw Exception('未登录');
     }
-    try {
-      final memo = await _repo!.create(title: title, content: content, tag: tag);
-      final current = state.valueOrNull ?? [];
+    final memo = await _repo!.create(title: title, content: content, tag: tag);
+    final current = state.valueOrNull;
+    if (current != null && filter.matches(memo)) {
       state = AsyncValue.data([memo, ...current]);
-      return memo;
-    } catch (e, st) {
-      state = AsyncValue.error(e, st);
-      rethrow;
     }
+    return memo;
   }
 
-  Future<void> update(
+  Future<Memo> update(
     String id, {
     String? title,
     String? content,
@@ -99,48 +109,50 @@ class MemoListNotifier extends StateNotifier<AsyncValue<List<Memo>>> {
     bool? starred,
     bool? completed,
   }) async {
-    if (_repo == null) return;
-    try {
-      final updated = await _repo!.update(
-        id,
-        title: title,
-        content: content,
-        tag: tag,
-        starred: starred,
-        completed: completed,
-      );
-      final current = state.valueOrNull ?? [];
-      state = AsyncValue.data([
-        for (final m in current)
-          if (m.id == id) updated else m,
-      ]);
-    } catch (e) {
-      rethrow;
+    if (_repo == null) {
+      throw Exception('未登录');
     }
+    final updated = await _repo!.update(
+      id,
+      title: title,
+      content: content,
+      tag: tag,
+      starred: starred,
+      completed: completed,
+    );
+    final current = state.valueOrNull;
+    if (current != null) {
+      if (filter.matches(updated)) {
+        final exists = current.any((m) => m.id == id);
+        final next = exists
+            ? [for (final m in current) if (m.id == id) updated else m]
+            : [updated, ...current];
+        state = AsyncValue.data(next);
+      } else {
+        state = AsyncValue.data(current.where((m) => m.id != id).toList());
+      }
+    }
+    return updated;
   }
 
   Future<void> toggleComplete(String id) async {
     if (_repo == null) return;
-    try {
-      final updated = await _repo!.toggleComplete(id);
-      final current = state.valueOrNull ?? [];
+    final updated = await _repo!.toggleComplete(id);
+    final current = state.valueOrNull ?? [];
+    if (filter.matches(updated)) {
       state = AsyncValue.data([
         for (final m in current)
           if (m.id == id) updated else m,
       ]);
-    } catch (e) {
-      rethrow;
+    } else {
+      state = AsyncValue.data(current.where((m) => m.id != id).toList());
     }
   }
 
   Future<void> delete(String id) async {
     if (_repo == null) return;
-    try {
-      await _repo!.delete(id);
-      final current = state.valueOrNull ?? [];
-      state = AsyncValue.data(current.where((m) => m.id != id).toList());
-    } catch (e) {
-      rethrow;
-    }
+    await _repo!.delete(id);
+    final current = state.valueOrNull ?? [];
+    state = AsyncValue.data(current.where((m) => m.id != id).toList());
   }
 }

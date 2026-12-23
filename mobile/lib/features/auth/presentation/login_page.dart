@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/theme_provider.dart';
 import 'auth_provider.dart';
@@ -110,6 +111,42 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  Future<void> _editApiBaseUrl() async {
+    final ctrl = TextEditingController(text: ApiConfig.baseUrl);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('后端地址设置'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Backend Base URL',
+            hintText: 'http://10.0.2.2:8080',
+          ),
+          keyboardType: TextInputType.url,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (saved == null) return;
+    await ApiConfig.setBaseUrl(saved);
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('后端地址已更新：${ApiConfig.baseUrl}')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(appColorsProvider);
@@ -123,7 +160,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 72),
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  tooltip: '后端地址设置',
+                  onPressed: _editApiBaseUrl,
+                  icon: Icon(Icons.settings_outlined, color: colors.secondaryText),
+                ),
+              ),
+              const SizedBox(height: 36),
 
               // 标题
               Text(
@@ -257,7 +303,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   border: Border.all(color: colors.border.withOpacity(0.5)),
                 ),
                 child: Text(
-                  '开发环境：验证码固定为 123456\n后端地址：http://10.0.2.2:8080（Android 模拟器）',
+                  '开发环境：验证码固定为 123456\n当前后端：${ApiConfig.baseUrl}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.secondaryText,
                     height: 1.5,

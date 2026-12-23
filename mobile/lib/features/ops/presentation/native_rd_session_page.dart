@@ -39,6 +39,7 @@ class _NativeRdSessionPageState extends ConsumerState<NativeRdSessionPage> {
   int _since = 0;
   Timer? _pollTimer;
   bool _disposed = false;
+  bool _connected = false;
 
   static const _role = 'viewer';
 
@@ -75,7 +76,10 @@ class _NativeRdSessionPageState extends ConsumerState<NativeRdSessionPage> {
       _pc!.onTrack = (event) {
         if (event.streams.isNotEmpty) {
           _remoteRenderer.srcObject = event.streams[0];
-          setState(() => _status = '已收到远端媒体流');
+          _connected = true;
+          if (!_disposed && mounted) {
+            setState(() => _status = '已收到远端媒体流');
+          }
         }
       };
       _pc!.onIceCandidate = (c) async {
@@ -140,8 +144,8 @@ class _NativeRdSessionPageState extends ConsumerState<NativeRdSessionPage> {
         }
       }
     } catch (e) {
-      // 轮询失败不打断，下次重试
-      if (!_disposed) {
+      // 已连上媒体流后忽略短暂轮询异常，避免覆盖状态提示
+      if (!_disposed && !_connected && mounted) {
         setState(() => _status = '轮询: $e');
       }
     }
@@ -151,6 +155,9 @@ class _NativeRdSessionPageState extends ConsumerState<NativeRdSessionPage> {
   void dispose() {
     _disposed = true;
     _pollTimer?.cancel();
+    if (_sessionId != null && _repo != null) {
+      unawaited(_repo!.deleteSession(_sessionId!).catchError((_) {}));
+    }
     _pc?.close();
     _remoteRenderer.dispose();
     super.dispose();

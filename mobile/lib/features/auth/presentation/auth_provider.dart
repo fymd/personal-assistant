@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../core/network/api_client.dart';
 import '../data/auth_repository.dart';
 
 const _kTokenKey = 'auth_token';
@@ -48,9 +51,19 @@ class AuthState {
 class AuthNotifier extends StateNotifier<AuthState> {
   final AuthRepository _repo;
   final _storage = const FlutterSecureStorage();
+  bool _handlingUnauthorized = false;
 
   AuthNotifier(this._repo) : super(const AuthState()) {
+    ApiClient.onUnauthorized = _onUnauthorized;
     _restore();
+  }
+
+  void _onUnauthorized() {
+    if (_handlingUnauthorized || !state.isAuthenticated) return;
+    _handlingUnauthorized = true;
+    unawaited(logout().whenComplete(() {
+      _handlingUnauthorized = false;
+    }));
   }
 
   Future<void> _restore() async {

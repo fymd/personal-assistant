@@ -10,10 +10,11 @@ import '../data/memo_model.dart';
 import 'memo_provider.dart';
 
 /// Apple Notes 风格：即编辑即保存（防抖自动同步）。
+/// memo 为 null 时处于本地草稿态，首次有内容或操作星标/完成时自动创建。
 class MemoDetailPage extends ConsumerStatefulWidget {
-  final Memo memo;
+  final Memo? memo;
 
-  const MemoDetailPage({super.key, required this.memo});
+  const MemoDetailPage({super.key, this.memo});
 
   @override
   ConsumerState<MemoDetailPage> createState() => _MemoDetailPageState();
@@ -28,10 +29,13 @@ class _MemoDetailPageState extends ConsumerState<MemoDetailPage> {
   late bool _starred;
   late bool _completed;
 
+  String? _memoId;
+  late final MemoListNotifier _notifier;
   Timer? _debounce;
   _SaveState _saveState = _SaveState.idle;
   DateTime? _lastSavedAt;
   bool _disposed = false;
+  Future<void>? _inFlight;
 
   static const _tags = ['工作', '灵感', '学习', '生活'];
   static const _debounceMs = 700;
@@ -39,13 +43,15 @@ class _MemoDetailPageState extends ConsumerState<MemoDetailPage> {
   @override
   void initState() {
     super.initState();
+    _notifier = ref.read(memoListProvider.notifier);
     final m = widget.memo;
-    _titleCtrl = TextEditingController(text: m.title);
-    _contentCtrl = TextEditingController(text: m.content);
-    _tag = m.tag.isEmpty ? '工作' : m.tag;
-    _starred = m.starred;
-    _completed = m.completed;
-    _lastSavedAt = m.updatedAt;
+    _memoId = m?.id;
+    _titleCtrl = TextEditingController(text: m?.title ?? '');
+    _contentCtrl = TextEditingController(text: m?.content ?? '');
+    _tag = (m == null || m.tag.isEmpty) ? '工作' : m.tag;
+    _starred = m?.starred ?? false;
+    _completed = m?.completed ?? false;
+    _lastSavedAt = m?.updatedAt;
 
     _titleCtrl.addListener(_onTextChanged);
     _contentCtrl.addListener(_onTextChanged);
@@ -55,15 +61,34 @@ class _MemoDetailPageState extends ConsumerState<MemoDetailPage> {
   void dispose() {
     _disposed = true;
     _debounce?.cancel();
-    unawaited(_flushSave(silent: true));
     _titleCtrl.removeListener(_onTextChanged);
     _contentCtrl.removeListener(_onTextChanged);
+
+    // 捕获当前文本快照，确保系统侧滑/物理返回键退出时也能把未落盘改动同步到后端
+    if (_saveState == _SaveState.dirty || _saveState == _SaveState.error) {
+      final rawTitle = _titleCtrl.text.trim();
+      final content = _contentCtrl.text;
+      if (_memoId != null || rawTitle.isNotEmpty || content.trim().isNotEmpty) {
+        final title = _effectiveTitle(rawTitle, content);
+        unawaited(_persistSnapshot(
+          memoId: _memoId,
+          title: title,
+          content: content,
+          tag: _tag,
+          starred: _starred,
+          completed: _completed,
+          silent: true,
+        ));
+      }
+    }
+
     _titleCtrl.dispose();
     _contentCtrl.dispose();
     super.dispose();
   }
 
   void _onTextChanged() {
+    if (_disposed) return;
     if (_saveState != _SaveState.dirty) {
       setState(() => _saveState = _SaveState.dirty);
     }
@@ -77,10 +102,9 @@ class _MemoDetailPageState extends ConsumerState<MemoDetailPage> {
     });
   }
 
-  String _effectiveTitle() {
-    final t = _titleCtrl.text.trim();
-    if (t.isNotEmpty) return t;
-    final firstLine = _contentCtrl.text
+  String _effectiveTitle(String rawTitle, String content) {
+    if (rawTitle.isNotEmpty) return rawTitle;
+    final firstLine = content
         .split(RegExp(r'\r?\n'))
         .map((e) => e.trim())
         .firstWhere((e) => e.isNotEmpty, orElse: () => '');
@@ -91,25 +115,78 @@ class _MemoDetailPageState extends ConsumerState<MemoDetailPage> {
   }
 
   Future<void> _flushSave({bool silent = false}) async {
-    if (_disposed) return;
     _debounce?.cancel();
 
-    final title = _effectiveTitle();
+    final rawTitle = _titleCtrl.text.trim();
     final content = _contentCtrl.text;
+    // 新建草稿且完全为空时不向后端写空记录
+    if (_memoId == null && rawTitle.isEmpty && content.trim().isEmpty && !_starred && !_completed) {
+      return;
+    }
 
-    if (!silent && mounted) {
+    final title = _effectiveTitle(rawTitle, content);
+    await _persistSnapshot(
+      memoId: _memoId,
+      title: title,
+      content: content,
+      tag: _tag,
+      starred: _starred,
+      completed: _completed,
+      silent: silent,
+    );
+  }
+
+  Future<void> _persistSnapshot({
+    required String? memoId,
+    required String title,
+    required String content,
+    required String tag,
+    required bool starred,
+    required bool completed,
+    required bool silent,
+  }) async {
+    // 若已有保存请求在飞，等待其完成（保证新创建拿到 id 后再更新）
+    if (_inFlight != null) {
+      try {
+        await _inFlight;
+      } catch (_) {}
+      memoId = _memoId ?? memoId;
+    }
+
+    if (!silent && !_disposed && mounted) {
       setState(() => _saveState = _SaveState.saving);
     }
 
-    try {
-      await ref.read(memoListProvider.notifier).update(
-            widget.memo.id,
-            title: title,
-            content: content,
-            tag: _tag,
-            starred: _starred,
-            completed: _completed,
+    final future = () async {
+      if (memoId == null) {
+        final created = await _notifier.create(
+          title: title,
+          content: content,
+          tag: tag,
+        );
+        _memoId = created.id;
+        if (starred || completed) {
+          await _notifier.update(
+            created.id,
+            starred: starred,
+            completed: completed,
           );
+        }
+      } else {
+        await _notifier.update(
+          memoId,
+          title: title,
+          content: content,
+          tag: tag,
+          starred: starred,
+          completed: completed,
+        );
+      }
+    }();
+
+    _inFlight = future;
+    try {
+      await future;
       if (_disposed || !mounted) return;
       setState(() {
         _saveState = _SaveState.saved;
@@ -130,6 +207,10 @@ class _MemoDetailPageState extends ConsumerState<MemoDetailPage> {
             behavior: SnackBarBehavior.floating,
           ),
         );
+      }
+    } finally {
+      if (_inFlight == future) {
+        _inFlight = null;
       }
     }
   }
@@ -208,7 +289,9 @@ class _MemoDetailPageState extends ConsumerState<MemoDetailPage> {
         leading: IconButton(
           icon: Icon(CupertinoIcons.back, color: colors.primary),
           onPressed: () async {
-            await _flushSave(silent: true);
+            if (_saveState == _SaveState.dirty || _saveState == _SaveState.error) {
+              await _flushSave(silent: true);
+            }
             if (context.mounted) Navigator.of(context).pop();
           },
         ),

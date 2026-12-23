@@ -1,13 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/theme_provider.dart';
-import '../../auth/presentation/auth_provider.dart';
-import '../data/ops_history_repository.dart';
+import '../data/ops_history_detail.dart';
+import '../data/ops_history_sync.dart';
 
 /// 阶段 1：TCP 端口扫描（客户端本地探测）
 class PortScanPage extends ConsumerStatefulWidget {
@@ -113,35 +112,21 @@ class _PortScanPageState extends ConsumerState<PortScanPage> {
 
   Future<void> _syncHistory() async {
     if (_results.isEmpty) return;
-    final token = ref.read(authStateProvider).token;
-    if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请先登录后再同步历史')),
-      );
-      return;
-    }
     final host = _hostCtrl.text.trim();
     final open = _results.where((e) => e.open).length;
-    final detail = jsonEncode(_results
-        .map((e) => {'port': e.port, 'open': e.open, 'ms': e.ms})
-        .toList());
-    try {
-      await OpsHistoryRepository(token: token).create(
-        tool: 'port_scan',
-        target: host,
-        summary: '开放 $open / ${_results.length}',
-        detail: detail,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已同步到运维历史')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('同步失败：$e')),
-      );
-    }
+    final detail = OpsHistoryDetail.portScan(
+      ports: _results
+          .map((e) => {'port': e.port, 'open': e.open, 'ms': e.ms})
+          .toList(),
+    );
+    await syncOpsHistory(
+      context,
+      ref,
+      tool: 'port_scan',
+      target: host,
+      summary: '开放 $open / ${_results.length}',
+      detail: detail,
+    );
   }
 
   @override

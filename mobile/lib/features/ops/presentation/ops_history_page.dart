@@ -13,7 +13,18 @@ class OpsHistoryPage extends ConsumerStatefulWidget {
 }
 
 class _OpsHistoryPageState extends ConsumerState<OpsHistoryPage> {
+  static const _toolFilters = [
+    ('', '全部'),
+    ('ping', 'Ping'),
+    ('port_scan', '端口扫描'),
+    ('dns', 'DNS'),
+    ('http_check', 'HTTP'),
+    ('network_diag', '网络诊断'),
+    ('inspect', '巡检'),
+  ];
+
   List<OpsHistoryItem> _items = [];
+  String _selectedTool = '';
   bool _loading = true;
   String? _error;
 
@@ -37,7 +48,7 @@ class _OpsHistoryPageState extends ConsumerState<OpsHistoryPage> {
       _error = null;
     });
     try {
-      final list = await OpsHistoryRepository(token: token).list();
+      final list = await OpsHistoryRepository(token: token).list(tool: _selectedTool);
       if (!mounted) return;
       setState(() {
         _items = list;
@@ -78,6 +89,8 @@ class _OpsHistoryPageState extends ConsumerState<OpsHistoryPage> {
         return 'Ping';
       case 'dns':
         return 'DNS';
+      case 'inspect':
+        return '巡检';
       default:
         return t;
     }
@@ -95,56 +108,82 @@ class _OpsHistoryPageState extends ConsumerState<OpsHistoryPage> {
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(child: Text(_error!, style: TextStyle(color: colors.danger)))
-              : _items.isEmpty
-                  ? Center(
-                      child: Text('暂无记录', style: TextStyle(color: colors.secondaryText)),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _items.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (_, i) {
-                        final item = _items[i];
-                        return Card(
-                          child: ListTile(
-                            title: Text('${_toolLabel(item.tool)} · ${item.target}'),
-                            subtitle: Text(
-                              '${item.summary}\n${item.createdAt}',
-                              maxLines: 4,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            isThreeLine: true,
-                            trailing: IconButton(
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () => _delete(item),
-                            ),
-                            onTap: () {
-                              showDialog(
-                                context: context,
-                                builder: (ctx) => AlertDialog(
-                                  title: Text(_toolLabel(item.tool)),
-                                  content: SingleChildScrollView(
-                                    child: SelectableText(
-                                      '${item.summary}\n\n${item.detail}'.trim(),
-                                    ),
+      body: Column(
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Row(
+              children: _toolFilters.map((f) {
+                final selected = f.$1 == _selectedTool;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    label: Text(f.$2),
+                    selected: selected,
+                    onSelected: (_) {
+                      setState(() => _selectedTool = f.$1);
+                      _load();
+                    },
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                    ? Center(child: Text(_error!, style: TextStyle(color: colors.danger)))
+                    : _items.isEmpty
+                        ? Center(
+                            child: Text('暂无记录', style: TextStyle(color: colors.secondaryText)),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.all(16),
+                            itemCount: _items.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 8),
+                            itemBuilder: (_, i) {
+                              final item = _items[i];
+                              return Card(
+                                child: ListTile(
+                                  title: Text('${_toolLabel(item.tool)} · ${item.target}'),
+                                  subtitle: Text(
+                                    '${item.summary}\n${item.createdAt}',
+                                    maxLines: 4,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.pop(ctx),
-                                      child: const Text('关闭'),
-                                    ),
-                                  ],
+                                  isThreeLine: true,
+                                  trailing: IconButton(
+                                    icon: const Icon(Icons.delete_outline),
+                                    onPressed: () => _delete(item),
+                                  ),
+                                  onTap: () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (ctx) => AlertDialog(
+                                        title: Text(_toolLabel(item.tool)),
+                                        content: SingleChildScrollView(
+                                          child: SelectableText(
+                                            '${item.summary}\n\n${item.detail}'.trim(),
+                                          ),
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () => Navigator.pop(ctx),
+                                            child: const Text('关闭'),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
                                 ),
                               );
                             },
                           ),
-                        );
-                      },
-                    ),
+          ),
+        ],
+      ),
     );
   }
 }

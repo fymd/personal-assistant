@@ -53,7 +53,7 @@ class AppTheme {
       ),
 
       // 卡片
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         elevation: 0,
         color: colors.surface,
         surfaceTintColor: Colors.transparent,

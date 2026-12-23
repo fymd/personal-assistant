@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/theme_provider.dart';
+import '../data/ops_history_detail.dart';
+import '../data/ops_history_sync.dart';
 
 /// 阶段 1：DNS 查询
 class DnsLookupPage extends ConsumerStatefulWidget {
@@ -61,6 +63,32 @@ class _DnsLookupPageState extends ConsumerState<DnsLookupPage> {
     }
   }
 
+  Future<void> _syncHistory() async {
+    if (_elapsed == null) return;
+    final host = _hostCtrl.text.trim();
+    final addrs = _addrs
+        .map((a) => {
+              'address': a.address,
+              'type': a.type == InternetAddressType.IPv6 ? 'IPv6' : 'IPv4',
+            })
+        .toList();
+    final detail = OpsHistoryDetail.dns(
+      elapsedMs: _elapsed!.inMilliseconds,
+      addresses: addrs,
+      error: _error,
+    );
+    await syncOpsHistory(
+      context,
+      ref,
+      tool: 'dns',
+      target: host,
+      summary: _error != null
+          ? '解析失败 · ${_elapsed!.inMilliseconds} ms'
+          : '解析 ${addrs.length} 条记录 · ${_elapsed!.inMilliseconds} ms',
+      detail: detail,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(appColorsProvider);
@@ -99,9 +127,20 @@ class _DnsLookupPageState extends ConsumerState<DnsLookupPage> {
           ),
           if (_elapsed != null) ...[
             const SizedBox(height: 12),
-            Text(
-              '耗时 ${_elapsed!.inMilliseconds} ms',
-              style: TextStyle(color: colors.secondaryText, fontSize: 13),
+            Row(
+              children: [
+                Text(
+                  '耗时 ${_elapsed!.inMilliseconds} ms',
+                  style: TextStyle(color: colors.secondaryText, fontSize: 13),
+                ),
+                const Spacer(),
+                if (!_loading)
+                  TextButton.icon(
+                    onPressed: _syncHistory,
+                    icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                    label: const Text('同步历史'),
+                  ),
+              ],
             ),
           ],
           if (_error != null) ...[

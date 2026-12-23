@@ -156,23 +156,11 @@ class MemoListPage extends ConsumerWidget {
     );
   }
 
-  /// 一键新建空白备忘录并进入编辑页（Apple Notes 体验）。
+  /// 进入本地草稿态编辑页，首次输入后自动创建，避免误触产生空白记录。
   Future<void> _createAndOpen(BuildContext context, WidgetRef ref) async {
-    try {
-      final memo = await ref.read(memoListProvider.notifier).create(
-            title: '无标题',
-            tag: '工作',
-          );
-      if (!context.mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => MemoDetailPage(memo: memo)),
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('创建失败：$e')),
-      );
-    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const MemoDetailPage()),
+    );
   }
 
   void _confirmDelete(BuildContext context, WidgetRef ref, Memo memo) {

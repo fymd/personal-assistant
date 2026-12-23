@@ -78,4 +78,9 @@ class WebRTCSignalRepository {
         .map((e) => SignalMessage.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
   }
+
+  Future<void> deleteSession(String sessionId) async {
+    final res = await _client.delete('/api/v1/ops/remote-desktop/sessions/$sessionId');
+    if (res['code'] != 0) throw Exception(res['message'] ?? '关闭会话失败');
+  }
 }

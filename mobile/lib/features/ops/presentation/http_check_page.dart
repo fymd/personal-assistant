@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/theme_provider.dart';
-import '../../auth/presentation/auth_provider.dart';
-import '../data/ops_history_repository.dart';
+import '../data/ops_history_detail.dart';
+import '../data/ops_history_sync.dart';
 
 /// 阶段 3：HTTP(S) 状态码与耗时探测
 class HttpCheckPage extends ConsumerStatefulWidget {
@@ -19,6 +19,11 @@ class _HttpCheckPageState extends ConsumerState<HttpCheckPage> {
   String _method = 'GET';
   bool _running = false;
   String? _result;
+  String? _lastUrl;
+  int? _lastStatus;
+  int? _lastElapsedMs;
+  String? _lastContentLength;
+  String? _lastError;
 
   @override
   void dispose() {
@@ -35,6 +40,11 @@ class _HttpCheckPageState extends ConsumerState<HttpCheckPage> {
     setState(() {
       _running = true;
       _result = null;
+      _lastUrl = url;
+      _lastStatus = null;
+      _lastElapsedMs = null;
+      _lastContentLength = null;
+      _lastError = null;
     });
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 8),
@@ -44,17 +54,20 @@ class _HttpCheckPageState extends ConsumerState<HttpCheckPage> {
     ));
     final sw = Stopwatch()..start();
     try {
-      final res = _method == 'HEAD'
-          ? await dio.head(url)
-          : await dio.get(url);
+      final res = _method == 'HEAD' ? await dio.head(url) : await dio.get(url);
       sw.stop();
+      final lenStr = res.headers.value('content-length') ??
+          (res.data is List ? '${(res.data as List).length}' : null);
       final text =
           '$_method $url\n状态: ${res.statusCode}\n耗时: ${sw.elapsedMilliseconds} ms\n'
-          '长度: ${res.headers.value('content-length') ?? (res.data is List ? (res.data as List).length : '-')}';
+          '长度: ${lenStr ?? '-'}';
       if (!mounted) return;
       setState(() {
         _running = false;
         _result = text;
+        _lastStatus = res.statusCode;
+        _lastElapsedMs = sw.elapsedMilliseconds;
+        _lastContentLength = lenStr;
       });
     } catch (e) {
       sw.stop();
@@ -62,36 +75,30 @@ class _HttpCheckPageState extends ConsumerState<HttpCheckPage> {
       setState(() {
         _running = false;
         _result = '失败 (${sw.elapsedMilliseconds} ms)\n$e';
+        _lastElapsedMs = sw.elapsedMilliseconds;
+        _lastError = '$e';
       });
     }
   }
 
   Future<void> _saveHistory() async {
-    if (_result == null) return;
-    final token = ref.read(authStateProvider).token;
-    if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请先登录后再同步历史')),
-      );
-      return;
-    }
-    try {
-      await OpsHistoryRepository(token: token).create(
-        tool: 'http_check',
-        target: _urlCtrl.text.trim(),
-        summary: _result!.split('\n').take(2).join(' · '),
-        detail: _result!,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已同步到运维历史')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('同步失败：$e')),
-      );
-    }
+    if (_result == null || _lastUrl == null) return;
+    final detail = OpsHistoryDetail.httpCheck(
+      method: _method,
+      url: _lastUrl!,
+      status: _lastStatus,
+      elapsedMs: _lastElapsedMs ?? 0,
+      contentLength: _lastContentLength,
+      error: _lastError,
+    );
+    await syncOpsHistory(
+      context,
+      ref,
+      tool: 'http_check',
+      target: _lastUrl!,
+      summary: _result!.split('\n').take(2).join(' · '),
+      detail: detail,
+    );
   }
 
   @override

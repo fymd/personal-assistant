@@ -105,6 +105,17 @@ class _RemoteDesktopPageState extends ConsumerState<RemoteDesktopPage> {
     }
   }
 
+  int _defaultPortFor(String protocol) {
+    switch (protocol) {
+      case 'VNC':
+        return 5900;
+      case 'SSH':
+        return 22;
+      default:
+        return 3389;
+    }
+  }
+
   Future<void> _save() async {
     final mode = _connectMode;
     final host = _hostCtrl.text.trim();
@@ -129,7 +140,7 @@ class _RemoteDesktopPageState extends ConsumerState<RemoteDesktopPage> {
       );
       return;
     }
-    final port = int.tryParse(_portCtrl.text.trim()) ?? 3389;
+    final port = int.tryParse(_portCtrl.text.trim()) ?? _defaultPortFor(_protocol);
     final name = _nameCtrl.text.trim().isEmpty
         ? (host.isEmpty ? '网关连接' : host)
         : _nameCtrl.text.trim();
@@ -221,7 +232,7 @@ class _RemoteDesktopPageState extends ConsumerState<RemoteDesktopPage> {
     final m = mode ?? _connectMode;
     final p = protocol ?? _protocol;
     final h = host ?? _hostCtrl.text.trim();
-    final pt = port ?? int.tryParse(_portCtrl.text.trim()) ?? 3389;
+    final pt = port ?? int.tryParse(_portCtrl.text.trim()) ?? _defaultPortFor(p);
     final gw = gatewayUrl ?? _gatewayCtrl.text.trim();
     final name = title ?? _nameCtrl.text.trim();
     final pid = profileId ?? _editingId ?? '';

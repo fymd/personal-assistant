@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/theme_provider.dart';
+import '../data/ops_history_detail.dart';
+import '../data/ops_history_sync.dart';
 
 class PingPage extends ConsumerStatefulWidget {
   const PingPage({super.key});
@@ -21,6 +23,7 @@ class _PingPageState extends ConsumerState<PingPage> {
   bool _running = false;
   final List<_PingResult> _results = [];
   String? _summary;
+  int _lastPort = 80;
 
   @override
   void dispose() {
@@ -41,6 +44,7 @@ class _PingPageState extends ConsumerState<PingPage> {
       _running = true;
       _results.clear();
       _summary = null;
+      _lastPort = port;
     });
 
     final latencies = <int>[];
@@ -89,6 +93,32 @@ class _PingPageState extends ConsumerState<PingPage> {
       sw.stop();
       return _PingResult(ok: false, message: '$e');
     }
+  }
+
+  Future<void> _syncHistory() async {
+    if (_results.isEmpty || _summary == null) return;
+    final host = _hostCtrl.text.trim();
+    final success = _results.where((e) => e.ok).length;
+    final detail = OpsHistoryDetail.ping(
+      port: _lastPort,
+      count: _results.length,
+      success: success,
+      samples: _results
+          .map((e) => {
+                'ok': e.ok,
+                if (e.ms != null) 'ms': e.ms,
+                'message': e.message,
+              })
+          .toList(),
+    );
+    await syncOpsHistory(
+      context,
+      ref,
+      tool: 'ping',
+      target: '$host:$_lastPort',
+      summary: _summary!,
+      detail: detail,
+    );
   }
 
   @override
@@ -164,6 +194,13 @@ class _PingPageState extends ConsumerState<PingPage> {
               ),
               child: Text(_summary!, style: const TextStyle(fontSize: 13)),
             ),
+            if (!_running && _results.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: _syncHistory,
+                child: const Text('同步到运维历史'),
+              ),
+            ],
           ],
           const SizedBox(height: 16),
           ..._results.asMap().entries.map((e) {
