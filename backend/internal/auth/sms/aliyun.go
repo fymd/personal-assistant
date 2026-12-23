@@ -44,6 +44,10 @@ func NewAliyun(cfg *config.Config) (*Aliyun, error) {
 func (a *Aliyun) Name() string { return "aliyun" }
 
 func (a *Aliyun) Send(phone, code string) error {
+	tplParamBytes, err := json.Marshal(map[string]string{"code": code})
+	if err != nil {
+		return err
+	}
 	params := map[string]string{
 		"AccessKeyId":      a.accessKey,
 		"Action":           "SendSms",
@@ -55,7 +59,7 @@ func (a *Aliyun) Send(phone, code string) error {
 		"SignatureNonce":   fmt.Sprintf("%d", time.Now().UnixNano()),
 		"SignatureVersion": "1.0",
 		"TemplateCode":     a.templateCode,
-		"TemplateParam":    fmt.Sprintf(`{"code":"%s"}`, code),
+		"TemplateParam":    string(tplParamBytes),
 		"Timestamp":        time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		"Version":          "2017-05-25",
 	}

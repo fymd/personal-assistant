@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"math/big"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,15 +18,18 @@ const (
 	codeTTL        = 5 * time.Minute
 	maxAttempts    = 5
 	defaultCodeLen = 6
+	maxCodeEntries = 10000
 )
+
+var phoneRegex = regexp.MustCompile(`^1[3-9]\d{9}$`)
 
 // Service 验证码 + JWT 签发/校验
 type Service struct {
-	db         *sql.DB
-	jwtSecret  string
-	accessTTL  time.Duration
-	sms        sms.Provider
-	fixedCode  string // 仅 mock 使用；空则随机
+	db        *sql.DB
+	jwtSecret string
+	accessTTL time.Duration
+	sms       sms.Provider
+	fixedCode string // 仅 mock 使用；空则随机
 
 	mu    sync.RWMutex
 	codes map[string]codeEntry
@@ -60,20 +65,38 @@ func (s *Service) SMSProviderName() string {
 	return s.sms.Name()
 }
 
+func IsValidPhone(phone string) bool {
+	return phoneRegex.MatchString(strings.TrimSpace(phone))
+}
+
+func (s *Service) cleanupExpiredLocked(now time.Time) {
+	for k, v := range s.codes {
+		if now.After(v.ExpiresAt) {
+			delete(s.codes, k)
+		}
+	}
+}
+
 func (s *Service) SendCode(phone string) (string, error) {
-	if len(phone) < 11 {
+	phone = strings.TrimSpace(phone)
+	if !IsValidPhone(phone) {
 		return "", fmt.Errorf("invalid phone")
 	}
 
 	now := time.Now()
 
 	s.mu.Lock()
+	s.cleanupExpiredLocked(now)
 	if entry, ok := s.codes[phone]; ok {
 		if now.Sub(entry.SentAt) < sendInterval {
 			wait := sendInterval - now.Sub(entry.SentAt)
 			s.mu.Unlock()
 			return "", fmt.Errorf("发送过于频繁，请 %d 秒后再试", int(wait.Seconds())+1)
 		}
+	}
+	if len(s.codes) >= maxCodeEntries {
+		s.mu.Unlock()
+		return "", fmt.Errorf("系统繁忙，请稍后再试")
 	}
 	s.mu.Unlock()
 
@@ -111,13 +134,20 @@ func (s *Service) makeCode() (string, error) {
 }
 
 func (s *Service) Login(phone, code string) (string, error) {
+	phone = strings.TrimSpace(phone)
+	code = strings.TrimSpace(code)
+	if !IsValidPhone(phone) {
+		return "", fmt.Errorf("invalid phone")
+	}
+
+	now := time.Now()
 	s.mu.Lock()
 	entry, ok := s.codes[phone]
 	if !ok {
 		s.mu.Unlock()
 		return "", fmt.Errorf("请先获取验证码")
 	}
-	if time.Now().After(entry.ExpiresAt) {
+	if now.After(entry.ExpiresAt) {
 		delete(s.codes, phone)
 		s.mu.Unlock()
 		return "", fmt.Errorf("验证码已过期")

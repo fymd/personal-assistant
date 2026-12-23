@@ -1,12 +1,14 @@
 package ops
 
 import (
-	"fmt"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+var ErrSessionForbidden = errors.New("forbidden: session does not belong to user")
 
 // SignalMessage WebRTC 信令载荷（SDP 或 ICE）
 type SignalMessage struct {
@@ -83,19 +85,38 @@ func (h *SignalHub) Create(owner string, req CreateSessionRequest) *RDSession {
 	return s
 }
 
-func (h *SignalHub) Get(id string) (*RDSession, error) {
+// Get 获取归属于 owner 的会话，防止水平越权访问
+func (h *SignalHub) Get(id, owner string) (*RDSession, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s, ok := h.sessions[id]
 	if !ok || time.Now().Unix() > s.ExpiresAt {
 		delete(h.sessions, id)
-		return nil, fmt.Errorf("session not found or expired")
+		return nil, ErrNotFound
+	}
+	if s.Owner != owner {
+		return nil, ErrSessionForbidden
 	}
 	return s, nil
 }
 
-func (h *SignalHub) Post(id, role string, msg SignalMessage) error {
-	s, err := h.Get(id)
+func (h *SignalHub) Delete(id, owner string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s, ok := h.sessions[id]
+	if !ok || time.Now().Unix() > s.ExpiresAt {
+		delete(h.sessions, id)
+		return ErrNotFound
+	}
+	if s.Owner != owner {
+		return ErrSessionForbidden
+	}
+	delete(h.sessions, id)
+	return nil
+}
+
+func (h *SignalHub) Post(id, owner, role string, msg SignalMessage) error {
+	s, err := h.Get(id, owner)
 	if err != nil {
 		return err
 	}
@@ -114,8 +135,8 @@ func (h *SignalHub) Post(id, role string, msg SignalMessage) error {
 }
 
 // Poll 返回 since 之后、且非 selfRole 发出的消息（对端信令）
-func (h *SignalHub) Poll(id, selfRole string, since int64) ([]SignalMessage, error) {
-	s, err := h.Get(id)
+func (h *SignalHub) Poll(id, owner, selfRole string, since int64) ([]SignalMessage, error) {
+	s, err := h.Get(id, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +163,6 @@ func (s *RDSession) Public() map[string]interface{} {
 		"protocol":   s.Protocol,
 		"created_at": s.CreatedAt,
 		"expires_at": s.ExpiresAt,
-		"note":       "主机端 Agent 需加入同一 session_id 并发送 offer/answer",
+		"note":       "主机端 Agent 需使用同一账号 JWT 加入该 session_id 并发送 offer/answer",
 	}
 }

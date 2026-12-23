@@ -2,14 +2,17 @@ package config
 
 import (
 	"os"
+	"strings"
 )
 
 // Config 应用配置
 type Config struct {
-	ServerPort  string
-	DBPath      string
-	JWTSecret   string
-	SMSProvider string
+	AppEnv          string // dev | prod
+	ServerPort      string
+	DBPath          string
+	JWTSecret       string
+	CORSAllowOrigin string
+	SMSProvider     string
 
 	// 短信（aliyun / tencent）
 	SMSAccessKey    string
@@ -26,10 +29,12 @@ type Config struct {
 
 func Load() *Config {
 	return &Config{
-		ServerPort:  getEnv("SERVER_PORT", "8080"),
-		DBPath:      getEnv("DB_PATH", "./data/assistant.db"),
-		JWTSecret:   getEnv("JWT_SECRET", "change-me-in-production"),
-		SMSProvider: getEnv("SMS_PROVIDER", "mock"),
+		AppEnv:          getEnv("APP_ENV", "dev"),
+		ServerPort:      getEnv("SERVER_PORT", "8080"),
+		DBPath:          getEnv("DB_PATH", "./data/assistant.db"),
+		JWTSecret:       getEnv("JWT_SECRET", "change-me-in-production"),
+		CORSAllowOrigin: getEnv("CORS_ALLOW_ORIGIN", "*"),
+		SMSProvider:     getEnv("SMS_PROVIDER", "mock"),
 
 		SMSAccessKey:    getEnv("SMS_ACCESS_KEY", ""),
 		SMSAccessSecret: getEnv("SMS_ACCESS_SECRET", ""),
@@ -41,6 +46,11 @@ func Load() *Config {
 		AIBaseURL: getEnv("AI_BASE_URL", "https://api.openai.com/v1"),
 		AIModel:   getEnv("AI_MODEL", "gpt-4o-mini"),
 	}
+}
+
+func (c *Config) IsProd() bool {
+	env := strings.ToLower(strings.TrimSpace(c.AppEnv))
+	return env == "prod" || env == "production"
 }
 
 func getEnv(key, fallback string) string {

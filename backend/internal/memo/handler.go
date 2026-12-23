@@ -1,11 +1,12 @@
 package memo
 
 import (
-	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/fymd/personal-assistant/backend/internal/auth"
+	"github.com/fymd/personal-assistant/backend/internal/httpx"
 )
 
 type Handler struct {
@@ -17,34 +18,10 @@ func NewHandler(store *Store, authSvc *auth.Service) *Handler {
 	return &Handler{store: store, authSvc: authSvc}
 }
 
-type apiResponse struct {
-	Code    int         `json:"code"`
-	Message string      `json:"message"`
-	Data    interface{} `json:"data,omitempty"`
-}
-
-func writeJSON(w http.ResponseWriter, status int, resp apiResponse) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func (h *Handler) phoneFromRequest(r *http.Request) (string, bool) {
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		return "", false
-	}
-	parts := strings.SplitN(authHeader, " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		return "", false
-	}
-	return h.authSvc.PhoneByToken(parts[1])
-}
-
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	phone, ok := h.phoneFromRequest(r)
+	phone, ok := httpx.PhoneFromRequest(r, h.authSvc)
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, apiResponse{Code: 401, Message: "unauthorized"})
+		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 
@@ -58,30 +35,40 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPost:
 			h.create(w, r, phone)
 		default:
-			writeJSON(w, http.StatusMethodNotAllowed, apiResponse{Code: 405, Message: "method not allowed"})
+			httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
 		return
 	}
 
 	if strings.HasSuffix(path, "/complete") {
-		id := strings.TrimSuffix(path, "/complete")
-		id = strings.Trim(id, "/")
-		if r.Method == http.MethodPatch || r.Method == http.MethodPost {
-			h.toggleComplete(w, r, phone, id)
+		id := strings.Trim(strings.TrimSuffix(path, "/complete"), "/")
+		if id == "" || strings.Contains(id, "/") {
+			httpx.Error(w, http.StatusNotFound, "not found")
 			return
 		}
+		if r.Method == http.MethodPatch || r.Method == http.MethodPost {
+			h.toggleComplete(w, phone, id)
+			return
+		}
+		httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	if strings.Contains(path, "/") {
+		httpx.Error(w, http.StatusNotFound, "not found")
+		return
 	}
 
 	id := path
 	switch r.Method {
 	case http.MethodGet:
-		h.get(w, r, phone, id)
+		h.get(w, phone, id)
 	case http.MethodPut, http.MethodPatch:
 		h.update(w, r, phone, id)
 	case http.MethodDelete:
-		h.delete(w, r, phone, id)
+		h.delete(w, phone, id)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, apiResponse{Code: 405, Message: "method not allowed"})
+		httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -89,62 +76,78 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, phone string) {
 	filter := r.URL.Query().Get("filter")
 	list, err := h.store.List(phone, filter)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: err.Error()})
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: list})
+	httpx.OK(w, list)
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request, phone string) {
 	var req CreateMemoRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "invalid body"})
+	if err := httpx.DecodeJSON(w, r, &req, 0); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid body")
 		return
 	}
 	m, err := h.store.Create(phone, req)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: err.Error()})
+		httpx.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: m})
+	httpx.OK(w, m)
 }
 
-func (h *Handler) get(w http.ResponseWriter, r *http.Request, phone, id string) {
+func (h *Handler) get(w http.ResponseWriter, phone, id string) {
 	m, err := h.store.Get(phone, id)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: "not found"})
+		if errors.Is(err, ErrNotFound) {
+			httpx.Error(w, http.StatusNotFound, "not found")
+			return
+		}
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: m})
+	httpx.OK(w, m)
 }
 
 func (h *Handler) update(w http.ResponseWriter, r *http.Request, phone, id string) {
 	var req UpdateMemoRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "invalid body"})
+	if err := httpx.DecodeJSON(w, r, &req, 0); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid body")
 		return
 	}
 	m, err := h.store.Update(phone, id, req)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: "not found"})
+		if errors.Is(err, ErrNotFound) {
+			httpx.Error(w, http.StatusNotFound, "not found")
+			return
+		}
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: m})
+	httpx.OK(w, m)
 }
 
-func (h *Handler) delete(w http.ResponseWriter, r *http.Request, phone, id string) {
+func (h *Handler) delete(w http.ResponseWriter, phone, id string) {
 	if err := h.store.Delete(phone, id); err != nil {
-		writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: "not found"})
+		if errors.Is(err, ErrNotFound) {
+			httpx.Error(w, http.StatusNotFound, "not found")
+			return
+		}
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok"})
+	httpx.OK(w, nil)
 }
 
-func (h *Handler) toggleComplete(w http.ResponseWriter, r *http.Request, phone, id string) {
+func (h *Handler) toggleComplete(w http.ResponseWriter, phone, id string) {
 	m, err := h.store.ToggleComplete(phone, id)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: "not found"})
+		if errors.Is(err, ErrNotFound) {
+			httpx.Error(w, http.StatusNotFound, "not found")
+			return
+		}
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: m})
+	httpx.OK(w, m)
 }

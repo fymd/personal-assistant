@@ -1,51 +1,32 @@
 package membership
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/fymd/personal-assistant/backend/internal/auth"
+	"github.com/fymd/personal-assistant/backend/internal/httpx"
 )
 
 type Handler struct {
-	store   *Store
-	authSvc *auth.Service
+	store            *Store
+	authSvc          *auth.Service
+	allowDevActivate bool
 }
 
-func NewHandler(store *Store, authSvc *auth.Service) *Handler {
-	return &Handler{store: store, authSvc: authSvc}
-}
-
-type apiResponse struct {
-	Code    int         `json:"code"`
-	Message string      `json:"message"`
-	Data    interface{} `json:"data,omitempty"`
-}
-
-func writeJSON(w http.ResponseWriter, status int, resp apiResponse) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func (h *Handler) phoneFromRequest(r *http.Request) (string, bool) {
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		return "", false
+func NewHandler(store *Store, authSvc *auth.Service, allowDevActivate bool) *Handler {
+	return &Handler{
+		store:            store,
+		authSvc:          authSvc,
+		allowDevActivate: allowDevActivate,
 	}
-	parts := strings.SplitN(authHeader, " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		return "", false
-	}
-	return h.authSvc.PhoneByToken(parts[1])
 }
 
 // ServeHTTP 挂载 /api/v1/membership 与 /api/v1/membership/
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	phone, ok := h.phoneFromRequest(r)
+	phone, ok := httpx.PhoneFromRequest(r, h.authSvc)
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, apiResponse{Code: 401, Message: "unauthorized"})
+		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 
@@ -58,36 +39,36 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "activate" && r.Method == http.MethodPost:
 		h.activate(w, r, phone)
 	default:
-		writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: "not found"})
+		httpx.Error(w, http.StatusNotFound, "not found")
 	}
 }
 
 func (h *Handler) get(w http.ResponseWriter, phone string) {
 	st, err := h.store.GetStatus(phone)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: err.Error()})
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: st})
+	httpx.OK(w, st)
 }
 
 func (h *Handler) activate(w http.ResponseWriter, r *http.Request, phone string) {
+	if !h.allowDevActivate {
+		httpx.Error(w, http.StatusForbidden, "membership activation is disabled in production")
+		return
+	}
 	var req ActivateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "invalid body"})
+	if err := httpx.DecodeJSON(w, r, &req, 0); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid body")
 		return
 	}
 	st, err := h.store.Activate(phone, req.Tier, req.Days)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: err.Error()})
+		httpx.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, apiResponse{
-		Code:    0,
-		Message: "ok",
-		Data: map[string]interface{}{
-			"status":  st,
-			"note":    "开发占位接口，未对接真实支付",
-		},
+	httpx.OK(w, map[string]interface{}{
+		"status": st,
+		"note":   "开发占位接口，未对接真实支付",
 	})
 }

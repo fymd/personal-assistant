@@ -10,7 +10,7 @@ import (
 // ToolHistory 运维工具执行记录
 type ToolHistory struct {
 	ID        string `json:"id"`
-	Tool      string `json:"tool"` // port_scan | network_diag | http_check | ping | dns
+	Tool      string `json:"tool"` // port_scan | network_diag | http_check | ping | dns | inspect
 	Target    string `json:"target"`
 	Summary   string `json:"summary"`
 	Detail    string `json:"detail"` // JSON 或纯文本
@@ -59,10 +59,13 @@ func (s *Store) ListHistory(phone string, tool string, limit int) ([]ToolHistory
 
 func (s *Store) CreateHistory(phone string, req CreateHistoryRequest) (*ToolHistory, error) {
 	if req.Tool == "" {
-		return nil, fmt.Errorf("tool is required")
+		return nil, fmt.Errorf("%w: tool is required", ErrValidation)
+	}
+	if err := ensureUser(s.db, phone); err != nil {
+		return nil, err
 	}
 	id := uuid.NewString()
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC().Format(FixedTimeFormat)
 	_, err := s.db.Exec(
 		`INSERT INTO ops_tool_history (id, user_phone, tool, target, summary, detail, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -84,7 +87,7 @@ func (s *Store) DeleteHistory(phone, id string) error {
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return fmt.Errorf("not found")
+		return ErrNotFound
 	}
 	return nil
 }

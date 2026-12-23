@@ -2,11 +2,19 @@ package ops
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+)
+
+const FixedTimeFormat = "2006-01-02T15:04:05.000000000Z"
+
+var (
+	ErrNotFound   = errors.New("not found")
+	ErrValidation = errors.New("validation error")
 )
 
 type Store struct {
@@ -58,6 +66,11 @@ func defaultPort(protocol string) int {
 	}
 }
 
+func ensureUser(db *sql.DB, phone string) error {
+	_, err := db.Exec(`INSERT OR IGNORE INTO users (phone) VALUES (?)`, phone)
+	return err
+}
+
 func (s *Store) ListProfiles(phone string) ([]RemoteDesktopProfile, error) {
 	rows, err := s.db.Query(
 		`SELECT `+profileSelect+` FROM remote_desktop_profiles WHERE user_phone = ? ORDER BY updated_at DESC`,
@@ -87,19 +100,22 @@ func (s *Store) GetProfile(phone, id string) (*RemoteDesktopProfile, error) {
 		`SELECT `+profileSelect+` FROM remote_desktop_profiles WHERE id = ? AND user_phone = ?`, id, phone,
 	)
 	p, err := scanProfile(row)
-	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("not found")
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
 	}
 	return p, err
 }
 
 func (s *Store) CreateProfile(phone string, req CreateProfileRequest) (*RemoteDesktopProfile, error) {
-	if req.Host == "" && normalizeMode(req.ConnectMode) != ConnectModeGateway {
-		return nil, fmt.Errorf("host is required")
-	}
 	mode := normalizeMode(req.ConnectMode)
+	if req.Host == "" && mode != ConnectModeGateway {
+		return nil, fmt.Errorf("%w: host is required", ErrValidation)
+	}
 	if mode == ConnectModeGateway && strings.TrimSpace(req.GatewayURL) == "" {
-		return nil, fmt.Errorf("gateway_url is required when connect_mode is gateway")
+		return nil, fmt.Errorf("%w: gateway_url is required when connect_mode is gateway", ErrValidation)
+	}
+	if err := ensureUser(s.db, phone); err != nil {
+		return nil, err
 	}
 	name := req.Name
 	if name == "" {
@@ -121,7 +137,7 @@ func (s *Store) CreateProfile(phone string, req CreateProfileRequest) (*RemoteDe
 	if host == "" {
 		host = "-"
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC().Format(FixedTimeFormat)
 	id := uuid.NewString()
 	_, err := s.db.Exec(
 		`INSERT INTO remote_desktop_profiles
@@ -173,15 +189,15 @@ func (s *Store) UpdateProfile(phone, id string, req UpdateProfileRequest) (*Remo
 		p.GatewayURL = *req.GatewayURL
 	}
 	if p.ConnectMode == ConnectModeGateway && strings.TrimSpace(p.GatewayURL) == "" {
-		return nil, fmt.Errorf("gateway_url is required when connect_mode is gateway")
+		return nil, fmt.Errorf("%w: gateway_url is required when connect_mode is gateway", ErrValidation)
 	}
 	if p.ConnectMode != ConnectModeGateway && (p.Host == "" || p.Host == "-") {
-		return nil, fmt.Errorf("host is required")
+		return nil, fmt.Errorf("%w: host is required", ErrValidation)
 	}
 	if p.Name == "" {
 		p.Name = p.Host
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC().Format(FixedTimeFormat)
 	_, err = s.db.Exec(
 		`UPDATE remote_desktop_profiles SET name=?, protocol=?, host=?, port=?, username=?, note=?, connect_mode=?, gateway_url=?, updated_at=?
 		 WHERE id=? AND user_phone=?`,
@@ -201,7 +217,7 @@ func (s *Store) DeleteProfile(phone, id string) error {
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return fmt.Errorf("not found")
+		return ErrNotFound
 	}
 	return nil
 }

@@ -4,9 +4,15 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 )
+
+// FixedTimeFormat 固定宽度的 UTC 时间格式，保证 SQLite 字符串排序与 RFC3339Nano 兼容
+const FixedTimeFormat = "2006-01-02T15:04:05.000000000Z"
+
+var ErrNotFound = errors.New("not found")
 
 // Store SQLite 持久化
 type Store struct {
@@ -79,8 +85,8 @@ func (s *Store) Create(userPhone string, req CreateMemoRequest) (*Memo, error) {
 		`INSERT INTO memos (id, user_phone, title, content, tag, completed, starred, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?)`,
 		m.ID, m.UserPhone, m.Title, m.Content, m.Tag,
-		m.CreatedAt.Format(time.RFC3339Nano),
-		m.UpdatedAt.Format(time.RFC3339Nano),
+		m.CreatedAt.UTC().Format(FixedTimeFormat),
+		m.UpdatedAt.UTC().Format(FixedTimeFormat),
 	)
 	if err != nil {
 		return nil, err
@@ -122,7 +128,7 @@ func (s *Store) Update(userPhone, id string, req UpdateMemoRequest) (*Memo, erro
 		`UPDATE memos SET title=?, content=?, tag=?, completed=?, starred=?, updated_at=?
 		 WHERE id=? AND user_phone=?`,
 		m.Title, m.Content, m.Tag, boolToInt(m.Completed), boolToInt(m.Starred),
-		m.UpdatedAt.Format(time.RFC3339Nano), id, userPhone,
+		m.UpdatedAt.UTC().Format(FixedTimeFormat), id, userPhone,
 	)
 	if err != nil {
 		return nil, err
@@ -137,7 +143,7 @@ func (s *Store) Delete(userPhone, id string) error {
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return fmt.Errorf("not found")
+		return ErrNotFound
 	}
 	return nil
 }
@@ -151,7 +157,7 @@ func (s *Store) ToggleComplete(userPhone, id string) (*Memo, error) {
 	m.UpdatedAt = time.Now().UTC()
 	_, err = s.db.Exec(
 		`UPDATE memos SET completed=?, updated_at=? WHERE id=? AND user_phone=?`,
-		boolToInt(m.Completed), m.UpdatedAt.Format(time.RFC3339Nano), id, userPhone,
+		boolToInt(m.Completed), m.UpdatedAt.UTC().Format(FixedTimeFormat), id, userPhone,
 	)
 	if err != nil {
 		return nil, err
@@ -179,6 +185,15 @@ func scanMemo(rows *sql.Rows) (*Memo, error) {
 	return scanMemoRow(rows)
 }
 
+func parseTime(raw string) time.Time {
+	for _, layout := range []string{FixedTimeFormat, time.RFC3339Nano, time.RFC3339} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
 func scanMemoRow(row rowScanner) (*Memo, error) {
 	var (
 		m          Memo
@@ -191,16 +206,16 @@ func scanMemoRow(row rowScanner) (*Memo, error) {
 		&m.ID, &m.UserPhone, &m.Title, &m.Content, &m.Tag,
 		&completed, &starred, &createdStr, &updatedStr,
 	)
-	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("not found")
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
 	m.Completed = completed == 1
 	m.Starred = starred == 1
-	m.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdStr)
-	m.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedStr)
+	m.CreatedAt = parseTime(createdStr)
+	m.UpdatedAt = parseTime(updatedStr)
 	return &m, nil
 }
 

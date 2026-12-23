@@ -6,12 +6,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/fymd/personal-assistant/backend/internal/ai"
 	"github.com/fymd/personal-assistant/backend/internal/auth"
 	"github.com/fymd/personal-assistant/backend/internal/auth/sms"
 	"github.com/fymd/personal-assistant/backend/internal/config"
 	"github.com/fymd/personal-assistant/backend/internal/db"
+	"github.com/fymd/personal-assistant/backend/internal/httpx"
 	"github.com/fymd/personal-assistant/backend/internal/membership"
 	"github.com/fymd/personal-assistant/backend/internal/memo"
 	"github.com/fymd/personal-assistant/backend/internal/ops"
@@ -20,8 +23,12 @@ import (
 func main() {
 	cfg := config.Load()
 
-	if cfg.JWTSecret == "" || cfg.JWTSecret == "change-me-in-production" {
-		log.Printf("WARNING: JWT_SECRET is weak or default; set a strong secret in production")
+	isWeakSecret := cfg.JWTSecret == "" || cfg.JWTSecret == "change-me-in-production" || len(cfg.JWTSecret) < 16
+	if isWeakSecret {
+		if cfg.IsProd() {
+			log.Fatalf("FATAL: JWT_SECRET is missing, default, or too short (<16 chars) in production")
+		}
+		log.Printf("WARNING: JWT_SECRET is weak or default; set a strong secret (>=16 chars) in production")
 	}
 
 	database, err := db.Open(cfg.DBPath)
@@ -40,7 +47,7 @@ func main() {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		fmt.Fprint(w, `{"status":"ok"}`)
 	})
 
@@ -59,7 +66,7 @@ func main() {
 	mux.Handle("/api/v1/memos/", memoHandler)
 
 	memStore := membership.NewStore(database)
-	memHandler := membership.NewHandler(memStore, authSvc)
+	memHandler := membership.NewHandler(memStore, authSvc, !cfg.IsProd())
 	mux.Handle("/api/v1/membership", memHandler)
 	mux.Handle("/api/v1/membership/", memHandler)
 
@@ -87,7 +94,7 @@ func main() {
 	}
 
 	addr := ":" + cfg.ServerPort
-	log.Printf("Personal Assistant backend starting on %s", addr)
+	log.Printf("Personal Assistant backend starting on %s (env=%s)", addr, cfg.AppEnv)
 	log.Printf("Auth:        POST /api/v1/auth/send-code , POST /api/v1/auth/login (JWT)")
 	log.Printf("Memos:       GET/POST /api/v1/memos")
 	log.Printf("Membership:  GET /api/v1/membership")
@@ -97,7 +104,15 @@ func main() {
 		log.Printf("Dev SMS: mock (fixed code from SMS_FIXED_CODE or random if empty)")
 	}
 
-	if err := http.ListenAndServe(addr, corsMiddleware(mux)); err != nil {
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           httpx.RecoverMiddleware(httpx.CORSMiddleware(cfg.CORSAllowOrigin, mux)),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      65 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -131,32 +146,25 @@ func resolveWebDir() string {
 	return ""
 }
 
-// spaFallback：API 以外的路径回退到 index.html（便于以后扩展路由）
+// spaFallback：API 以外的路径回退到 index.html；未匹配的 /api/* 返回 404 JSON
 func spaFallback(webDir string, fs http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
+			httpx.Error(w, http.StatusNotFound, "not found")
+			return
+		}
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 			http.ServeFile(w, r, filepath.Join(webDir, "index.html"))
 			return
 		}
-		// 已有文件则静态服务
-		path := filepath.Join(webDir, filepath.Clean("/"+r.URL.Path))
-		if st, err := os.Stat(path); err == nil && !st.IsDir() {
-			fs.ServeHTTP(w, r)
-			return
+		cleanPath := filepath.Clean("/" + r.URL.Path)
+		target := filepath.Join(webDir, cleanPath)
+		if rel, err := filepath.Rel(webDir, target); err == nil && !strings.HasPrefix(rel, "..") {
+			if st, err := os.Stat(target); err == nil && !st.IsDir() {
+				fs.ServeHTTP(w, r)
+				return
+			}
 		}
 		http.ServeFile(w, r, filepath.Join(webDir, "index.html"))
-	})
-}
-
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
 	})
 }

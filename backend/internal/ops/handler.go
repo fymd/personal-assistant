@@ -1,12 +1,13 @@
 package ops
 
 import (
-	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/fymd/personal-assistant/backend/internal/auth"
+	"github.com/fymd/personal-assistant/backend/internal/httpx"
 )
 
 type Handler struct {
@@ -23,35 +24,11 @@ func NewHandler(store *Store, authSvc *auth.Service) *Handler {
 	}
 }
 
-type apiResponse struct {
-	Code    int         `json:"code"`
-	Message string      `json:"message"`
-	Data    interface{} `json:"data,omitempty"`
-}
-
-func writeJSON(w http.ResponseWriter, status int, resp apiResponse) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func (h *Handler) phoneFromRequest(r *http.Request) (string, bool) {
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		return "", false
-	}
-	parts := strings.SplitN(authHeader, " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		return "", false
-	}
-	return h.authSvc.PhoneByToken(parts[1])
-}
-
 // ServeHTTP 挂载 /api/v1/ops/...
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	phone, ok := h.phoneFromRequest(r)
+	phone, ok := httpx.PhoneFromRequest(r, h.authSvc)
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, apiResponse{Code: 401, Message: "unauthorized"})
+		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 
@@ -67,7 +44,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: "not found"})
+	httpx.Error(w, http.StatusNotFound, "not found")
 }
 
 func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request, phone, path string) {
@@ -81,37 +58,50 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request, phone, p
 			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 			list, err := h.store.ListHistory(phone, tool, limit)
 			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: err.Error()})
+				httpx.Error(w, http.StatusInternalServerError, err.Error())
 				return
 			}
-			writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: list})
+			httpx.OK(w, list)
 		case http.MethodPost:
 			var req CreateHistoryRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "invalid body"})
+			if err := httpx.DecodeJSON(w, r, &req, 0); err != nil {
+				httpx.Error(w, http.StatusBadRequest, "invalid body")
 				return
 			}
 			hist, err := h.store.CreateHistory(phone, req)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: err.Error()})
+				if errors.Is(err, ErrValidation) {
+					httpx.Error(w, http.StatusBadRequest, err.Error())
+					return
+				}
+				httpx.Error(w, http.StatusInternalServerError, err.Error())
 				return
 			}
-			writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: hist})
+			httpx.OK(w, hist)
 		default:
-			writeJSON(w, http.StatusMethodNotAllowed, apiResponse{Code: 405, Message: "method not allowed"})
+			httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
+		return
+	}
+
+	if strings.Contains(id, "/") {
+		httpx.Error(w, http.StatusNotFound, "not found")
 		return
 	}
 
 	if r.Method == http.MethodDelete {
 		if err := h.store.DeleteHistory(phone, id); err != nil {
-			writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: "not found"})
+			if errors.Is(err, ErrNotFound) {
+				httpx.Error(w, http.StatusNotFound, "not found")
+				return
+			}
+			httpx.Error(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok"})
+		httpx.OK(w, nil)
 		return
 	}
-	writeJSON(w, http.StatusMethodNotAllowed, apiResponse{Code: 405, Message: "method not allowed"})
+	httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
 }
 
 func (h *Handler) handleRemoteDesktop(w http.ResponseWriter, r *http.Request, phone, path string) {
@@ -123,30 +113,39 @@ func (h *Handler) handleRemoteDesktop(w http.ResponseWriter, r *http.Request, ph
 		return
 	}
 
+	if strings.Contains(rest, "/") {
+		httpx.Error(w, http.StatusNotFound, "not found")
+		return
+	}
+
 	id := rest
 	if id == "" {
 		switch r.Method {
 		case http.MethodGet:
 			list, err := h.store.ListProfiles(phone)
 			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: err.Error()})
+				httpx.Error(w, http.StatusInternalServerError, err.Error())
 				return
 			}
-			writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: list})
+			httpx.OK(w, list)
 		case http.MethodPost:
 			var req CreateProfileRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "invalid body"})
+			if err := httpx.DecodeJSON(w, r, &req, 0); err != nil {
+				httpx.Error(w, http.StatusBadRequest, "invalid body")
 				return
 			}
 			p, err := h.store.CreateProfile(phone, req)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: err.Error()})
+				if errors.Is(err, ErrValidation) {
+					httpx.Error(w, http.StatusBadRequest, err.Error())
+					return
+				}
+				httpx.Error(w, http.StatusInternalServerError, err.Error())
 				return
 			}
-			writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: p})
+			httpx.OK(w, p)
 		default:
-			writeJSON(w, http.StatusMethodNotAllowed, apiResponse{Code: 405, Message: "method not allowed"})
+			httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
 		return
 	}
@@ -155,30 +154,46 @@ func (h *Handler) handleRemoteDesktop(w http.ResponseWriter, r *http.Request, ph
 	case http.MethodGet:
 		p, err := h.store.GetProfile(phone, id)
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: "not found"})
+			if errors.Is(err, ErrNotFound) {
+				httpx.Error(w, http.StatusNotFound, "not found")
+				return
+			}
+			httpx.Error(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: p})
+		httpx.OK(w, p)
 	case http.MethodPut, http.MethodPatch:
 		var req UpdateProfileRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "invalid body"})
+		if err := httpx.DecodeJSON(w, r, &req, 0); err != nil {
+			httpx.Error(w, http.StatusBadRequest, "invalid body")
 			return
 		}
 		p, err := h.store.UpdateProfile(phone, id, req)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: err.Error()})
+			if errors.Is(err, ErrNotFound) {
+				httpx.Error(w, http.StatusNotFound, "not found")
+				return
+			}
+			if errors.Is(err, ErrValidation) {
+				httpx.Error(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			httpx.Error(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: p})
+		httpx.OK(w, p)
 	case http.MethodDelete:
 		if err := h.store.DeleteProfile(phone, id); err != nil {
-			writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: "not found"})
+			if errors.Is(err, ErrNotFound) {
+				httpx.Error(w, http.StatusNotFound, "not found")
+				return
+			}
+			httpx.Error(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok"})
+		httpx.OK(w, nil)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, apiResponse{Code: 405, Message: "method not allowed"})
+		httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -186,28 +201,41 @@ func (h *Handler) handleSessions(w http.ResponseWriter, r *http.Request, phone, 
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) == 1 {
 		if r.Method != http.MethodPost {
-			writeJSON(w, http.StatusMethodNotAllowed, apiResponse{Code: 405, Message: "method not allowed"})
+			httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
 		var req CreateSessionRequest
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		// 创建会话允许空 Body，若传了合法 JSON 则解析
+		if r.ContentLength != 0 {
+			if err := httpx.DecodeJSON(w, r, &req, 0); err != nil {
+				httpx.Error(w, http.StatusBadRequest, "invalid body")
+				return
+			}
+		}
 		s := h.hub.Create(phone, req)
-		writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: s.Public()})
+		httpx.OK(w, s.Public())
 		return
 	}
 
 	sessionID := parts[1]
 	if len(parts) == 2 {
-		if r.Method != http.MethodGet {
-			writeJSON(w, http.StatusMethodNotAllowed, apiResponse{Code: 405, Message: "method not allowed"})
-			return
+		switch r.Method {
+		case http.MethodGet:
+			s, err := h.hub.Get(sessionID, phone)
+			if err != nil {
+				h.writeSessionErr(w, err)
+				return
+			}
+			httpx.OK(w, s.Public())
+		case http.MethodDelete:
+			if err := h.hub.Delete(sessionID, phone); err != nil {
+				h.writeSessionErr(w, err)
+				return
+			}
+			httpx.OK(w, nil)
+		default:
+			httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
-		s, err := h.hub.Get(sessionID)
-		if err != nil {
-			writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: s.Public()})
 		return
 	}
 
@@ -217,39 +245,47 @@ func (h *Handler) handleSessions(w http.ResponseWriter, r *http.Request, phone, 
 			role = "viewer"
 		}
 		if role != "viewer" && role != "agent" {
-			writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "role must be viewer or agent"})
+			httpx.Error(w, http.StatusBadRequest, "role must be viewer or agent")
 			return
 		}
 
 		switch r.Method {
 		case http.MethodPost:
 			var msg SignalMessage
-			if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
-				writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "invalid body"})
+			if err := httpx.DecodeJSON(w, r, &msg, 0); err != nil {
+				httpx.Error(w, http.StatusBadRequest, "invalid body")
 				return
 			}
 			if msg.Type == "" {
-				writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "type required"})
+				httpx.Error(w, http.StatusBadRequest, "type required")
 				return
 			}
-			if err := h.hub.Post(sessionID, role, msg); err != nil {
-				writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: err.Error()})
+			if err := h.hub.Post(sessionID, phone, role, msg); err != nil {
+				h.writeSessionErr(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok"})
+			httpx.OK(w, nil)
 		case http.MethodGet:
 			since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
-			msgs, err := h.hub.Poll(sessionID, role, since)
+			msgs, err := h.hub.Poll(sessionID, phone, role, since)
 			if err != nil {
-				writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: err.Error()})
+				h.writeSessionErr(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, apiResponse{Code: 0, Message: "ok", Data: msgs})
+			httpx.OK(w, msgs)
 		default:
-			writeJSON(w, http.StatusMethodNotAllowed, apiResponse{Code: 405, Message: "method not allowed"})
+			httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
 		return
 	}
 
-	writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: "not found"})
+	httpx.Error(w, http.StatusNotFound, "not found")
+}
+
+func (h *Handler) writeSessionErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrSessionForbidden) {
+		httpx.Error(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	httpx.Error(w, http.StatusNotFound, "session not found or expired")
 }
