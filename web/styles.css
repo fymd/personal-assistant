@@ -37,6 +37,7 @@ body {
   box-shadow: 0 8px 30px rgba(0,0,0,0.06);
 }
 h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
+h2 { font-size: 18px; margin: 0 0 8px; font-weight: 650; }
 label { display: block; font-size: 13px; margin: 14px 0 6px; color: var(--muted); }
 input, textarea {
   width: 100%;
@@ -86,11 +87,38 @@ input:focus, textarea:focus {
   top: 0;
   z-index: 10;
   gap: 12px;
+  flex-wrap: wrap;
 }
+.shell-topbar { gap: 16px; }
 .topbar-left { display: flex; align-items: center; gap: 12px; }
-.brand { font-weight: 650; font-size: 16px; }
-.topbar-right { display: flex; align-items: center; gap: 12px; }
+.brand { font-weight: 650; font-size: 16px; white-space: nowrap; }
+.topbar-right { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .save-status { font-size: 12px; white-space: nowrap; }
+
+.nav-tabs {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  justify-content: center;
+  min-width: 200px;
+}
+.nav-tab {
+  border: none;
+  background: transparent;
+  padding: 6px 14px;
+  font-size: 14px;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 999px;
+  font-family: inherit;
+}
+.nav-tab:hover { background: var(--surface); color: var(--text); }
+.nav-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
 .badge {
   font-size: 12px;
   padding: 2px 8px;
@@ -101,6 +129,7 @@ input:focus, textarea:focus {
 }
 .badge.pro { background: #eef5fc; color: var(--primary); border-color: #c5ddf5; }
 
+.tab-panel { min-height: calc(100vh - 57px); }
 .container { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 12px; flex-wrap: wrap; }
 .filters { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -112,6 +141,7 @@ input:focus, textarea:focus {
   font-size: 13px;
   cursor: pointer;
   color: var(--muted);
+  font-family: inherit;
 }
 .chip.active { background: var(--surface); color: var(--text); border-color: #cfcbc4; font-weight: 600; }
 
@@ -217,6 +247,85 @@ input:focus, textarea:focus {
   border-color: var(--border);
 }
 
+/* AI */
+.ai-container { max-width: 760px; display: flex; flex-direction: column; min-height: calc(100vh - 100px); }
+.ai-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.ai-hint { margin: 0 0 12px; min-height: 1.2em; }
+.ai-messages {
+  flex: 1;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--surface);
+  min-height: 280px;
+  max-height: min(52vh, 520px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ai-bubble {
+  max-width: 92%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ai-bubble.user {
+  align-self: flex-end;
+  background: var(--primary);
+  color: var(--primary-fg);
+  border-bottom-right-radius: 4px;
+}
+.ai-bubble.assistant {
+  align-self: flex-start;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+}
+.ai-bubble .ai-actions-row {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-bubble .ai-actions-row .btn {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.ai-compose {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  align-items: flex-end;
+}
+.ai-compose textarea {
+  flex: 1;
+  min-height: 72px;
+  max-height: 160px;
+}
+.ai-compose .btn { flex-shrink: 0; height: 42px; }
+
+.placeholder-card {
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  padding: 28px 24px;
+  background: var(--surface);
+}
+.placeholder-list {
+  margin: 12px 0;
+  padding-left: 18px;
+  line-height: 1.7;
+}
+
 .fab {
   position: fixed;
   right: 16px;
@@ -239,3 +348,9 @@ dialog {
 }
 dialog::backdrop { background: rgba(0,0,0,0.35); }
 dialog .card { margin: 0; max-width: 360px; }
+
+@media (max-width: 640px) {
+  .shell-topbar { flex-direction: column; align-items: stretch; }
+  .nav-tabs { justify-content: flex-start; }
+  .topbar-right { margin-left: 0; }
+}

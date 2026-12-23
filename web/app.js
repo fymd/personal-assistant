@@ -11,10 +11,14 @@
     phone: localStorage.getItem(STORAGE_PHONE) || "",
     apiBase: localStorage.getItem(STORAGE_API) || "",
     filter: "all",
-    editing: null, // current memo object
+    tab: "memos",
+    editing: null,
     dirty: false,
     saving: false,
     saveTimer: null,
+    aiAction: "general",
+    aiMessages: [], // { role, content } for API (user/assistant only)
+    aiBusy: false,
   };
 
   function apiBase() {
@@ -54,7 +58,7 @@
 
   function hideAllViews() {
     $("view-login").classList.add("hidden");
-    $("view-main").classList.add("hidden");
+    $("view-shell").classList.add("hidden");
     $("view-editor").classList.add("hidden");
   }
 
@@ -63,12 +67,25 @@
     $("view-login").classList.remove("hidden");
   }
 
-  function showMain() {
+  function showShell(tab) {
     hideAllViews();
-    $("view-main").classList.remove("hidden");
+    $("view-shell").classList.remove("hidden");
     $("user-phone").textContent = state.phone || "";
-    loadMemos();
+    if (tab) state.tab = tab;
+    switchTab(state.tab);
     loadMembership();
+  }
+
+  function switchTab(tab) {
+    state.tab = tab || "memos";
+    document.querySelectorAll(".nav-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tab === state.tab);
+    });
+    $("tab-memos").classList.toggle("hidden", state.tab !== "memos");
+    $("tab-ai").classList.toggle("hidden", state.tab !== "ai");
+    $("tab-ops").classList.toggle("hidden", state.tab !== "ops");
+    if (state.tab === "memos") loadMemos();
+    if (state.tab === "ai") renderAiMessages();
   }
 
   function setLoginMsg(text, ok = false) {
@@ -85,6 +102,12 @@
 
   function setEditMsg(text, ok = false) {
     const el = $("edit-msg");
+    el.textContent = text || "";
+    el.className = "msg" + (ok ? " ok" : "");
+  }
+
+  function setAiMsg(text, ok = false) {
+    const el = $("ai-msg");
     el.textContent = text || "";
     el.className = "msg" + (ok ? " ok" : "");
   }
@@ -127,7 +150,7 @@
       localStorage.setItem(STORAGE_TOKEN, state.token);
       localStorage.setItem(STORAGE_PHONE, state.phone);
       setLoginMsg("登录成功", true);
-      showMain();
+      showShell("memos");
     } catch (e) {
       setLoginMsg(e.message);
     } finally {
@@ -141,6 +164,7 @@
     state.phone = "";
     state.editing = null;
     state.dirty = false;
+    state.aiMessages = [];
     localStorage.removeItem(STORAGE_TOKEN);
     localStorage.removeItem(STORAGE_PHONE);
     showLogin();
@@ -158,6 +182,8 @@
       $("member-badge").textContent = "";
     }
   }
+
+  // —— Memos ——
 
   async function loadMemos() {
     setListMsg("加载中…");
@@ -296,7 +322,7 @@
       $("edit-title").focus();
     } catch (e) {
       setListMsg(e.message);
-      showMain();
+      showShell("memos");
     }
   }
 
@@ -358,7 +384,7 @@
     }
     state.editing = null;
     state.dirty = false;
-    showMain();
+    showShell("memos");
   }
 
   async function toggleEditorStar() {
@@ -380,9 +406,127 @@
       });
       state.editing = null;
       state.dirty = false;
-      showMain();
+      showShell("memos");
     } catch (e) {
       setEditMsg(e.message);
+    }
+  }
+
+  // —— AI ——
+
+  function setAiAction(action) {
+    state.aiAction = action || "general";
+    document.querySelectorAll(".action-chip").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.action === state.aiAction);
+    });
+  }
+
+  function renderAiMessages() {
+    const box = $("ai-messages");
+    box.innerHTML = "";
+    if (!state.aiMessages.length) {
+      const empty = document.createElement("div");
+      empty.className = "muted";
+      empty.style.textAlign = "center";
+      empty.style.margin = "auto";
+      empty.textContent = "开始对话。可切换「总结 / 润色 / 生成待办」快捷动作。";
+      box.appendChild(empty);
+      return;
+    }
+    state.aiMessages.forEach((m, idx) => {
+      const div = document.createElement("div");
+      div.className = "ai-bubble " + (m.role === "user" ? "user" : "assistant");
+      const text = document.createElement("div");
+      text.textContent = m.content;
+      div.appendChild(text);
+      if (m.role === "assistant") {
+        const row = document.createElement("div");
+        row.className = "ai-actions-row";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn secondary sm";
+        btn.textContent = "写入备忘录";
+        btn.addEventListener("click", () => saveReplyAsMemo(m.content));
+        row.appendChild(btn);
+        div.appendChild(row);
+      }
+      box.appendChild(div);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function sendAi(ev) {
+    if (ev) ev.preventDefault();
+    if (state.aiBusy) return;
+    const input = $("ai-input");
+    const text = input.value.trim();
+    if (!text) return;
+
+    state.aiMessages.push({ role: "user", content: text });
+    input.value = "";
+    renderAiMessages();
+    setAiMsg("");
+    state.aiBusy = true;
+    $("btn-ai-send").disabled = true;
+
+    try {
+      const res = await api("/api/v1/ai/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          messages: state.aiMessages,
+          action: state.aiAction,
+        }),
+      });
+      const reply = (res.data && res.data.reply) || "";
+      const isMock = res.data && res.data.mock;
+      state.aiMessages.push({ role: "assistant", content: reply || "（空回复）" });
+      renderAiMessages();
+      if (isMock) {
+        $("ai-hint").textContent =
+          "当前为演示模式（未配置 AI_API_KEY）。配置后将调用真实模型。";
+      } else if (res.data && res.data.model) {
+        $("ai-hint").textContent = "模型：" + res.data.model;
+      } else {
+        $("ai-hint").textContent = "";
+      }
+    } catch (e) {
+      state.aiMessages.pop();
+      renderAiMessages();
+      setAiMsg(e.message);
+    } finally {
+      state.aiBusy = false;
+      $("btn-ai-send").disabled = false;
+      input.focus();
+    }
+  }
+
+  function clearAi() {
+    if (state.aiMessages.length && !confirm("清空当前对话？")) return;
+    state.aiMessages = [];
+    setAiMsg("");
+    $("ai-hint").textContent = "";
+    renderAiMessages();
+  }
+
+  async function saveReplyAsMemo(content) {
+    const title =
+      content.trim().split(/\n/)[0].slice(0, 40) || "AI 回复";
+    try {
+      const res = await api("/api/v1/memos", {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          content: content,
+          tag: "AI",
+        }),
+      });
+      const memo = res.data;
+      setAiMsg("已写入备忘录", true);
+      if (memo && memo.id) {
+        openEditor(memo.id);
+      }
+    } catch (e) {
+      setAiMsg(e.message);
     }
   }
 
@@ -406,15 +550,31 @@
     saveEditor(true);
   });
 
-  document.querySelectorAll(".chip").forEach((btn) => {
+  document.querySelectorAll(".nav-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  document.querySelectorAll(".chip[data-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       document
-        .querySelectorAll(".chip")
+        .querySelectorAll(".chip[data-filter]")
         .forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       state.filter = btn.dataset.filter || "all";
       loadMemos();
     });
+  });
+
+  document.querySelectorAll(".action-chip").forEach((btn) => {
+    btn.addEventListener("click", () => setAiAction(btn.dataset.action));
+  });
+  $("form-ai").addEventListener("submit", sendAi);
+  $("btn-ai-clear").addEventListener("click", clearAi);
+  $("ai-input").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      sendAi();
+    }
   });
 
   $("btn-settings").addEventListener("click", () => {
@@ -434,8 +594,7 @@
         if (state.editing) {
           openEditor(state.editing.id);
         } else {
-          loadMemos();
-          loadMembership();
+          showShell(state.tab);
         }
       } else {
         setLoginMsg("API 地址已更新", true);
@@ -443,6 +602,6 @@
     });
 
   // boot
-  if (state.token) showMain();
+  if (state.token) showShell("memos");
   else showLogin();
 })();

@@ -26,10 +26,15 @@
       </div>
     </section>
 
-    <!-- 主界面：列表 -->
-    <section id="view-main" class="view hidden">
-      <header class="topbar">
-        <div class="brand">备忘录</div>
+    <!-- 已登录壳层（导航 + 子页） -->
+    <section id="view-shell" class="view hidden">
+      <header class="topbar shell-topbar">
+        <div class="brand">Personal Assistant</div>
+        <nav class="nav-tabs" id="nav-tabs">
+          <button type="button" class="nav-tab active" data-tab="memos">备忘录</button>
+          <button type="button" class="nav-tab" data-tab="ai">AI</button>
+          <button type="button" class="nav-tab" data-tab="ops">运维</button>
+        </nav>
         <div class="topbar-right">
           <span id="user-phone" class="muted"></span>
           <span id="member-badge" class="badge"></span>
@@ -37,28 +42,66 @@
         </div>
       </header>
 
-      <main class="container">
-        <div class="toolbar">
-          <div class="filters">
-            <button type="button" class="chip active" data-filter="all">全部</button>
-            <button type="button" class="chip" data-filter="uncompleted">未完成</button>
-            <button type="button" class="chip" data-filter="completed">已完成</button>
-            <button type="button" class="chip" data-filter="starred">星标</button>
+      <!-- 备忘录列表 -->
+      <div id="tab-memos" class="tab-panel">
+        <main class="container">
+          <div class="toolbar">
+            <div class="filters">
+              <button type="button" class="chip active" data-filter="all">全部</button>
+              <button type="button" class="chip" data-filter="uncompleted">未完成</button>
+              <button type="button" class="chip" data-filter="completed">已完成</button>
+              <button type="button" class="chip" data-filter="starred">星标</button>
+            </div>
+            <button type="button" id="btn-refresh" class="btn secondary sm">刷新</button>
           </div>
-          <button type="button" id="btn-refresh" class="btn secondary sm">刷新</button>
-        </div>
 
-        <form id="form-create" class="create-box">
-          <input id="new-title" placeholder="新建备忘录标题…" required />
-          <button type="submit" class="btn primary sm">添加</button>
-        </form>
+          <form id="form-create" class="create-box">
+            <input id="new-title" placeholder="新建备忘录标题…" required />
+            <button type="submit" class="btn primary sm">添加</button>
+          </form>
 
-        <p id="list-msg" class="msg"></p>
-        <ul id="memo-list" class="memo-list"></ul>
-      </main>
+          <p id="list-msg" class="msg"></p>
+          <ul id="memo-list" class="memo-list"></ul>
+        </main>
+      </div>
+
+      <!-- AI 对话 -->
+      <div id="tab-ai" class="tab-panel hidden">
+        <main class="container ai-container">
+          <div class="ai-actions">
+            <button type="button" class="chip action-chip active" data-action="general">对话</button>
+            <button type="button" class="chip action-chip" data-action="summarize">总结</button>
+            <button type="button" class="chip action-chip" data-action="polish">润色</button>
+            <button type="button" class="chip action-chip" data-action="todos">生成待办</button>
+            <button type="button" id="btn-ai-clear" class="btn secondary sm">清空</button>
+          </div>
+          <p id="ai-hint" class="muted ai-hint"></p>
+          <div id="ai-messages" class="ai-messages"></div>
+          <form id="form-ai" class="ai-compose">
+            <textarea id="ai-input" rows="3" placeholder="输入消息…（Enter 发送，Shift+Enter 换行）"></textarea>
+            <button type="submit" id="btn-ai-send" class="btn primary">发送</button>
+          </form>
+          <p id="ai-msg" class="msg"></p>
+        </main>
+      </div>
+
+      <!-- 运维占位 -->
+      <div id="tab-ops" class="tab-panel hidden">
+        <main class="container">
+          <div class="placeholder-card">
+            <h2>运维工具</h2>
+            <p class="muted">Web 端运维配置与历史将在阶段 W3 实现。</p>
+            <ul class="muted placeholder-list">
+              <li>远程桌面连接配置（CRUD）</li>
+              <li>运维历史列表与筛选</li>
+            </ul>
+            <p class="muted">设备探测（Ping / 扫码等）仍以移动端为主。</p>
+          </div>
+        </main>
+      </div>
     </section>
 
-    <!-- 编辑详情 -->
+    <!-- 编辑详情（全屏，无主导航） -->
     <section id="view-editor" class="view hidden">
       <header class="topbar">
         <div class="topbar-left">
