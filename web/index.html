@@ -8,7 +8,6 @@
 </head>
 <body>
   <div id="app">
-    <!-- 登录 -->
     <section id="view-login" class="view">
       <div class="card login-card">
         <h1>Personal Assistant</h1>
@@ -26,7 +25,6 @@
       </div>
     </section>
 
-    <!-- 已登录壳层（导航 + 子页） -->
     <section id="view-shell" class="view hidden">
       <header class="topbar shell-topbar">
         <div class="brand">Personal Assistant</div>
@@ -42,7 +40,6 @@
         </div>
       </header>
 
-      <!-- 备忘录列表 -->
       <div id="tab-memos" class="tab-panel">
         <main class="container">
           <div class="toolbar">
@@ -54,18 +51,15 @@
             </div>
             <button type="button" id="btn-refresh" class="btn secondary sm">刷新</button>
           </div>
-
           <form id="form-create" class="create-box">
             <input id="new-title" placeholder="新建备忘录标题…" required />
             <button type="submit" class="btn primary sm">添加</button>
           </form>
-
           <p id="list-msg" class="msg"></p>
           <ul id="memo-list" class="memo-list"></ul>
         </main>
       </div>
 
-      <!-- AI 对话 -->
       <div id="tab-ai" class="tab-panel hidden">
         <main class="container ai-container">
           <div class="ai-actions">
@@ -85,23 +79,81 @@
         </main>
       </div>
 
-      <!-- 运维占位 -->
       <div id="tab-ops" class="tab-panel hidden">
         <main class="container">
-          <div class="placeholder-card">
-            <h2>运维工具</h2>
-            <p class="muted">Web 端运维配置与历史将在阶段 W3 实现。</p>
-            <ul class="muted placeholder-list">
-              <li>远程桌面连接配置（CRUD）</li>
-              <li>运维历史列表与筛选</li>
-            </ul>
-            <p class="muted">设备探测（Ping / 扫码等）仍以移动端为主。</p>
+          <div class="ops-subnav">
+            <button type="button" class="chip ops-sub active" data-ops="rd">远程桌面</button>
+            <button type="button" class="chip ops-sub" data-ops="history">运维历史</button>
+          </div>
+
+          <div id="ops-rd">
+            <div class="toolbar">
+              <p class="muted ops-intro">配置云同步（不含密码）。外置模式可唤起系统协议；网关模式打开网关 URL。</p>
+              <button type="button" id="btn-rd-new" class="btn primary sm">新建配置</button>
+            </div>
+            <p id="rd-msg" class="msg"></p>
+            <ul id="rd-list" class="ops-list"></ul>
+
+            <form id="form-rd" class="ops-form hidden">
+              <h3 id="rd-form-title">新建远程桌面</h3>
+              <input type="hidden" id="rd-id" value="" />
+              <label>名称</label>
+              <input id="rd-name" required placeholder="办公机" />
+              <div class="form-grid">
+                <div>
+                  <label>协议</label>
+                  <select id="rd-protocol">
+                    <option value="RDP">RDP</option>
+                    <option value="VNC">VNC</option>
+                    <option value="SSH">SSH</option>
+                  </select>
+                </div>
+                <div>
+                  <label>端口</label>
+                  <input id="rd-port" type="number" min="1" max="65535" value="3389" />
+                </div>
+              </div>
+              <label>主机</label>
+              <input id="rd-host" required placeholder="192.168.1.10" />
+              <label>用户名（可选）</label>
+              <input id="rd-username" placeholder="administrator" />
+              <label>连接模式</label>
+              <select id="rd-mode">
+                <option value="external">外置客户端（external）</option>
+                <option value="gateway">网关 Web（gateway）</option>
+                <option value="native">内置（native，需 Agent）</option>
+              </select>
+              <label>网关 URL（gateway 模式）</label>
+              <input id="rd-gateway" type="url" placeholder="https://gateway.example/rdp" />
+              <label>备注</label>
+              <input id="rd-note" placeholder="可选" />
+              <div class="row end form-actions">
+                <button type="button" id="btn-rd-cancel" class="btn secondary">取消</button>
+                <button type="submit" class="btn primary">保存</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="ops-history" class="hidden">
+            <div class="toolbar">
+              <div class="filters" id="hist-filters">
+                <button type="button" class="chip hist-chip active" data-tool="">全部</button>
+                <button type="button" class="chip hist-chip" data-tool="ping">ping</button>
+                <button type="button" class="chip hist-chip" data-tool="port_scan">port_scan</button>
+                <button type="button" class="chip hist-chip" data-tool="dns">dns</button>
+                <button type="button" class="chip hist-chip" data-tool="http_check">http_check</button>
+                <button type="button" class="chip hist-chip" data-tool="network_diag">network_diag</button>
+                <button type="button" class="chip hist-chip" data-tool="inspect">inspect</button>
+              </div>
+              <button type="button" id="btn-hist-refresh" class="btn secondary sm">刷新</button>
+            </div>
+            <p id="hist-msg" class="msg"></p>
+            <ul id="hist-list" class="ops-list"></ul>
           </div>
         </main>
       </div>
     </section>
 
-    <!-- 编辑详情（全屏，无主导航） -->
     <section id="view-editor" class="view hidden">
       <header class="topbar">
         <div class="topbar-left">
@@ -113,7 +165,6 @@
           <button type="button" id="btn-delete" class="btn danger sm">删除</button>
         </div>
       </header>
-
       <main class="container editor-container">
         <input id="edit-title" class="edit-title" placeholder="标题" />
         <div class="edit-meta-row">
