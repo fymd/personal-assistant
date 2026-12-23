@@ -12,7 +12,7 @@
     <section id="view-login" class="view">
       <div class="card login-card">
         <h1>Personal Assistant</h1>
-        <p class="muted">Web 端简单查看 · 手机号登录</p>
+        <p class="muted">Web 端 · 手机号登录</p>
         <label>手机号</label>
         <input id="phone" type="tel" placeholder="13800138000" autocomplete="tel" />
         <label>验证码</label>
@@ -26,7 +26,7 @@
       </div>
     </section>
 
-    <!-- 主界面 -->
+    <!-- 主界面：列表 -->
     <section id="view-main" class="view hidden">
       <header class="topbar">
         <div class="brand">备忘录</div>
@@ -55,6 +55,33 @@
 
         <p id="list-msg" class="msg"></p>
         <ul id="memo-list" class="memo-list"></ul>
+      </main>
+    </section>
+
+    <!-- 编辑详情 -->
+    <section id="view-editor" class="view hidden">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="btn-back" class="btn secondary sm">← 返回</button>
+          <span id="save-status" class="save-status muted"></span>
+        </div>
+        <div class="topbar-right">
+          <button type="button" id="btn-star" class="btn secondary sm" title="星标">☆</button>
+          <button type="button" id="btn-delete" class="btn danger sm">删除</button>
+        </div>
+      </header>
+
+      <main class="container editor-container">
+        <input id="edit-title" class="edit-title" placeholder="标题" />
+        <div class="edit-meta-row">
+          <label class="inline-check">
+            <input type="checkbox" id="edit-completed" />
+            已完成
+          </label>
+          <input id="edit-tag" class="edit-tag" placeholder="标签（可选）" />
+        </div>
+        <textarea id="edit-content" class="edit-content" placeholder="正文…" rows="16"></textarea>
+        <p id="edit-msg" class="msg"></p>
       </main>
     </section>
 
