@@ -18,6 +18,7 @@
     editing: null,
     dirty: false,
     saving: false,
+    pendingSave: false,
     saveTimer: null,
     aiAction: "general",
     aiMessages: [],
@@ -326,7 +327,10 @@
   async function saveEditor(force) {
     if (!state.editing) return;
     if (!force && !state.dirty) return;
-    if (state.saving) return;
+    if (state.saving) {
+      state.pendingSave = true;
+      return;
+    }
     const title = $("edit-title").value.trim();
     const content = $("edit-content").value;
     const tag = $("edit-tag").value.trim();
@@ -337,6 +341,7 @@
       return;
     }
     state.saving = true;
+    state.pendingSave = false;
     setSaveStatus("保存中…");
     try {
       const res = await api(`/api/v1/memos/${encodeURIComponent(state.editing.id)}`, {
@@ -344,14 +349,20 @@
         body: JSON.stringify({ title, content, tag, completed, starred }),
       });
       state.editing = res.data || state.editing;
-      state.dirty = false;
-      setSaveStatus("已保存");
+      if (!state.pendingSave) {
+        state.dirty = false;
+        setSaveStatus("已保存");
+      }
       setEditMsg("");
     } catch (e) {
       setSaveStatus("保存失败");
       setEditMsg(e.message);
     } finally {
       state.saving = false;
+      if (state.pendingSave && state.editing) {
+        state.pendingSave = false;
+        await saveEditor(true);
+      }
     }
   }
 
@@ -560,7 +571,15 @@
         setRdMsg("网关模式需要填写 gateway_url");
         return;
       }
-      window.open(p.gateway_url, "_blank", "noopener,noreferrer");
+      let parsedUrl = null;
+      try {
+        parsedUrl = new URL(p.gateway_url);
+      } catch (_) {}
+      if (!parsedUrl || (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:")) {
+        setRdMsg("网关 URL 必须以 http:// 或 https:// 开头");
+        return;
+      }
+      window.open(parsedUrl.toString(), "_blank", "noopener,noreferrer");
       return;
     }
     if (mode === "native") {
@@ -630,8 +649,17 @@
       connect_mode: $("rd-mode").value,
       gateway_url: $("rd-gateway").value.trim(),
     };
-    if (!body.name || !body.host) {
-      setRdMsg("名称与主机必填");
+    if (!body.name) {
+      setRdMsg("名称必填");
+      return;
+    }
+    if (body.connect_mode === "gateway") {
+      if (!body.gateway_url) {
+        setRdMsg("网关模式需要填写网关 URL");
+        return;
+      }
+    } else if (!body.host) {
+      setRdMsg("非网关模式主机必填");
       return;
     }
     try {
@@ -734,7 +762,7 @@
   $("btn-back").addEventListener("click", leaveEditor);
   $("btn-star").addEventListener("click", toggleEditorStar);
   $("btn-delete").addEventListener("click", deleteEditing);
-  $["edit-title", "edit-content", "edit-tag"].forEach((id) => {
+  ["edit-title", "edit-content", "edit-tag"].forEach((id) => {
     $(id).addEventListener("input", scheduleSave);
   });
   $("edit-completed").addEventListener("change", () => {
